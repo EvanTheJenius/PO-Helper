@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Prereq Calculator — 512 Helper</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root {
+      --bg: #0f172a;        /* slate-900 */
+      --panel: #111827;     /* gray-900 */
+      --muted: #9ca3af;     /* gray-400 */
+      --text: #e5e7eb;      /* gray-200 */
+      --accent: #38bdf8;    /* sky-400 */
+      --danger: #f87171;    /* red-400 */
+      --ok: #34d399;        /* green-400 */
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      background: linear-gradient(180deg, #0b1022 0%, #0f172a 100%);
+      color: var(--text);
+    }
+    header { padding: 1.2rem 1rem; border-bottom: 1px solid #1f2937; }
+    header h1 { margin: 0; font-size: 1.1rem; font-weight: 600; }
+    header small { color: var(--muted); }
+    main { display: grid; gap: 1rem; padding: 1rem; grid-template-columns: 1fr; }
+    @media (min-width: 1000px) {
+      main { grid-template-columns: 380px 1fr; }
+    }
+    .card {
+      background: rgba(17,24,39,0.85);
+      border: 1px solid #1f2937; border-radius: 12px; padding: 1rem;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.02);
+      backdrop-filter: blur(6px);
+    }
+    h2, h3 { margin: 0 0 .75rem 0; font-size: 1rem; }
+    label { display:block; margin:.5rem 0 .25rem; color: var(--muted); font-size:.9rem;}
+    input[type="text"], input[type="number"], textarea, select {
+      width: 100%; padding: .6rem .7rem; border-radius: 8px;
+      background: #0b1220; color: var(--text);
+      border: 1px solid #1f2937; outline: none; font-size: .95rem;
+      font-family: var(--mono);
+    }
+    textarea { min-height: 200px; resize: vertical; }
+    .row { display:flex; gap:.5rem; }
+    .row > * { flex:1; }
+    .btn {
+      display:inline-flex; align-items:center; gap:.5rem; cursor:pointer;
+      background: #0b1220; border:1px solid #1f2937; color: var(--text);
+      padding: .6rem .8rem; border-radius:10px; font-weight:600;
+    }
+    .btn.primary { background: #0b1220; border-color: var(--accent); color: var(--accent); }
+    .btn.ghost { background: transparent; }
+    .btn:disabled { opacity:.6; cursor:not-allowed; }
+    .toolbar { display:flex; gap:.5rem; flex-wrap:wrap; margin:.5rem 0 0; }
+    .muted { color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); }
+    th, td { text-align: left; padding: .45rem .4rem; border-bottom: 1px dashed #1f2937; vertical-align: top; }
+    tbody tr:hover { background: rgba(56,189,248,0.05); }
+    .pill { display:inline-block; padding:.15rem .45rem; border-radius:999px; border:1px solid #1f2937; font-size:.8rem; color: var(--muted);}
+    details { margin:.4rem 0; }
+    .ok { color: var(--ok); }
+    .danger { color: var(--danger); }
+    .tiny { font-size:.8rem; }
+    code.inline { font-family: var(--mono); background:#0b1220; padding:.15rem .35rem; border:1px solid #1f2937; border-radius:6px;}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Prereq Calculator <small class="muted">— aim for 512 (or any target)</small></h1>
+  </header>
+
+  <main>
+    <!-- Left: Recipe editor -->
+    <section class="card">
+      <h2>1) Recipes</h2>
+      <p class="tiny muted">Define how each item is crafted. Format: JSON mapping item → recipe.</p>
+      <details>
+        <summary class="pill">JSON schema</summary>
+        <pre class="tiny muted" style="white-space:pre-wrap">
+{
+  "Iron Ingot": { "outputQty": 1, "inputs": [ {"item":"Iron Ore","qty":3}, {"item":"Coal","qty":1} ] },
+  "Steel Ingot": { "outputQty": 1, "inputs": [ {"item":"Iron Ingot","qty":2}, {"item":"Coal","qty":1} ] }
+}
+        </pre>
+        <p class="tiny muted">If an item is not listed here, it is treated as a <em>base resource</em> (i.e., you have to gather it directly).</p>
+      </details>
+      <label for="recipes">Recipes JSON</label>
+      <textarea id="recipes"></textarea>
+      <div class="toolbar">
+        <button class="btn" id="loadSample">Load sample</button>
+        <button class="btn" id="clearRecipes">Clear</button>
+        <button class="btn" id="saveRecipes">Save to browser</button>
+        <span class="tiny muted" id="saveStatus"></span>
+      </div>
+      <hr style="border:0; border-top:1px solid #1f2937; margin:1rem 0;" />
+      <h3>Quick 1‑level calculator</h3>
+      <p class="tiny muted">Don’t want recursion? Enter comma‑separated inputs like <code class="inline">2 Stick, 3 Rock</code>—we’ll just multiply by the target.</p>
+      <label for="flatInputs">Inputs (e.g., <code class="inline">2 Chain, 3 Bar</code>)</label>
+      <input id="flatInputs" type="text" placeholder="2 A, 5 B, 1 C" />
+      <div class="toolbar">
+        <button class="btn" id="calcFlat">Calculate (flat)</button>
+        <span class="tiny muted">This ignores nested recipes.</span>
+      </div>
+    </section>
+
+    <!-- Right: Calculator & results -->
+    <section class="card">
+      <h2>2) Calculate</h2>
+      <div class="row">
+        <div>
+          <label for="targetItem">Target item</label>
+          <input id="targetItem" type="text" placeholder="e.g., Steel Ingot" />
+        </div>
+        <div style="max-width: 190px;">
+          <label for="targetQty">Target qty</label>
+          <input id="targetQty" type="number" min="1" value="512" />
+        </div>
+      </div>
+      <div style="margin-top:.5rem;">
+        <label for="rounding">Rounding (crafts)</label>
+        <select id="rounding">
+          <option value="ceil" selected>Ceil (round up crafts)</option>
+          <option value="floor">Floor (round down crafts)</option>
+          <option value="exact">Exact (allow fractional crafts)</option>
+        </select>
+      </div>
+      <div class="toolbar" style="margin-top:.6rem;">
+        <button class="btn primary" id="calcBtn">Calculate (recursive)</button>
+        <button class="btn ghost" id="copyBtn" disabled>Copy totals</button>
+      </div>
+
+      <div id="error" class="danger tiny" style="margin-top:.75rem;"></div>
+      <div id="results" style="margin-top:1rem; display:none;">
+        <h3>Totals (base resources)</h3>
+        <table id="totalsTable">
+          <thead><tr><th>Item</th><th>Qty</th></tr></thead>
+          <tbody></tbody>
+        </table>
+
+        <details style="margin-top:.6rem;">
+          <summary class="pill">Craft breakdown (by tier)</summary>
+          <div id="steps"></div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // ---------- Utils ----------
+    const $ = (sel) => document.querySelector(sel);
+    const byNameAsc = (a, b) => a[0].localeCompare(b[0], undefined, {sensitivity:'base'});
+    const sumInto = (target, add) => {
+      for (const [k, v] of Object.entries(add)) target[k] = (target[k] || 0) + v;
+      return target;
+    };
+
+    // Parse JSON safely
+    function parseRecipes(text) {
+      if (!text.trim()) return {};
+      try {
+        const obj = JSON.parse(text);
+        // validate shape
+        for (const [item, rec] of Object.entries(obj)) {
+          if (!rec || typeof rec !== 'object') throw new Error(`Bad recipe for ${item}`);
+          if (typeof rec.outputQty !== 'number' || rec.outputQty <= 0) throw new Error(`outputQty must be >0 for ${item}`);
+          if (!Array.isArray(rec.inputs)) throw new Error(`inputs must be an array for ${item}`);
+          for (const row of rec.inputs) {
+            if (!row || typeof row !== 'object' || typeof row.item !== 'string' || typeof row.qty !== 'number' || row.qty <= 0) {
+              throw new Error(`Bad input in ${item} recipe`);
+            }
+          }
+        }
+        return obj;
+      } catch (e) {
+        throw new Error('Invalid recipes JSON: ' + e.message);
+      }
+    }
+
+    // Cycle detection and recursive expansion
+    function computeRequirements(targetItem, targetQty, recipes, roundingMode='ceil') {
+      const visiting = new Set();
+      const tierSteps = []; // log crafts per tier
+
+      function craftsNeeded(qtyNeeded, outputQty) {
+        if (roundingMode === 'exact') return qtyNeeded / outputQty;
+        if (roundingMode === 'floor') return Math.floor(qtyNeeded / outputQty);
+        return Math.ceil(qtyNeeded / outputQty);
+      }
+
+      function dfs(item, qtyNeeded, depth=0) {
+        if (visiting.has(item)) {
+          throw new Error(`Cycle detected at "${item}"`);
+        }
+        const recipe = recipes[item];
+        if (!recipe) {
+          // base resource
+          return { totals: { [item]: qtyNeeded }, steps: [] };
+        }
+        visiting.add(item);
+
+        const crafts = craftsNeeded(qtyNeeded, recipe.outputQty);
+        const tierNote = { depth, item, crafts, outputPerCraft: recipe.outputQty, inputs: [] };
+        let totals = {};
+        for (const {item: inItem, qty} of recipe.inputs) {
+          const need = crafts * qty;
+          tierNote.inputs.push({ item: inItem, qtyPerCraft: qty, total: need });
+          const sub = dfs(inItem, need, depth+1);
+          totals = sumInto(totals, sub.totals);
+        }
+        visiting.delete(item);
+        return { totals, steps: [tierNote, ...tierNote.inputs.flatMap(_=>[])] };
+      }
+
+      const { totals } = dfs(targetItem, targetQty, 0);
+      // Flatten tier log by actually re-traversing for steps (for readability)
+      const stepLines = [];
+      function walk(item, qtyNeeded, depth=0) {
+        const recipe = recipes[item];
+        if (!recipe) return;
+        const crafts = craftsNeeded(qtyNeeded, recipe.outputQty);
+        stepLines.push({ depth, line:
+          `${'  '.repeat(depth)}• ${item}: need ${qtyNeeded}, ` +
+          `craft ${crafts} × (yields ${recipe.outputQty})`
+        });
+        for (const {item: inItem, qty} of recipe.inputs) {
+          const need = crafts * qty;
+          stepLines.push({ depth: depth+1, line:
+            `${'  '.repeat(depth+1)}→ ${inItem}: ${qty} per craft × ${crafts} = ${need}`
+          });
+          if (recipes[inItem]) walk(inItem, need, depth+1);
+        }
+      }
+      walk(targetItem, targetQty, 0);
+      return { totals, stepLines };
+    }
+
+    // ---------- UI glue ----------
+    const recipesEl = $('#recipes');
+    const targetEl = $('#targetItem');
+    const qtyEl = $('#targetQty');
+    const roundEl = $('#rounding');
+    const errEl = $('#error');
+    const resultsEl = $('#results');
+    const tbodyEl = $('#totalsTable tbody');
+    const stepsEl = $('#steps');
+    const copyBtn = $('#copyBtn');
+
+    // Load/save
+    const LS_KEY = 'prereq_calc_recipes_v1';
+    function loadFromLS() {
+      const saved = localStorage.getItem(LS_KEY);
+      if (saved) recipesEl.value = saved;
+      else loadSample();
+    }
+    function loadSample() {
+      const sample = {
+        "Chain":        { "outputQty": 1, "inputs": [ {"item":"Iron Ingot","qty":1} ] },
+        "Chainmail":    { "outputQty": 1, "inputs": [ {"item":"Chain","qty":4}, {"item":"Leather","qty":2} ] },
+        "Iron Ingot":   { "outputQty": 1, "inputs": [ {"item":"Iron Ore","qty":3}, {"item":"Coal","qty":1} ] },
+        "Steel Ingot":  { "outputQty": 1, "inputs": [ {"item":"Iron Ingot","qty":2}, {"item":"Coal","qty":1} ] },
+        "Steel Plate":  { "outputQty": 1, "inputs": [ {"item":"Steel Ingot","qty":3} ] }
+      };
+      recipesEl.value = JSON.stringify(sample, null, 2);
+    }
+    $('#loadSample').onclick = loadSample;
+    $('#clearRecipes').onclick = () => { recipesEl.value = ''; };
+    $('#saveRecipes').onclick = () => {
+      localStorage.setItem(LS_KEY, recipesEl.value);
+      const s = $('#saveStatus');
+      s.textContent = 'Saved ✓';
+      setTimeout(()=> s.textContent = '', 1200);
+    };
+
+    // Calculate (recursive)
+    function renderResults(totals, stepLines) {
+      // Totals
+      const rows = Object.entries(totals).sort(byNameAsc);
+      tbodyEl.innerHTML = rows.map(([k, v]) =>
+        `<tr><td>${k}</td><td>${Number.isFinite(v) ? (Math.round(v*100)/100) : v}</td></tr>`
+      ).join('');
+      // Steps
+      stepsEl.innerHTML = `<pre style="white-space:pre-wrap; font-family: var(--mono); font-size:.9rem;">${stepLines.map(s=>s.line).join('\n')}</pre>`;
+      resultsEl.style.display = rows.length ? 'block' : 'none';
+      copyBtn.disabled = rows.length === 0;
+    }
+
+    $('#calcBtn').onclick = () => {
+      errEl.textContent = '';
+      try {
+        const recipes = parseRecipes(recipesEl.value);
+        const item = (targetEl.value || '').trim();
+        if (!item) throw new Error('Enter a target item.');
+        const qty = Math.max(1, Number(qtyEl.value || 512));
+        const rounding = roundEl.value;
+        const { totals, stepLines } = computeRequirements(item, qty, recipes, rounding);
+        renderResults(totals, stepLines);
+      } catch (e) {
+        resultsEl.style.display = 'none';
+        copyBtn.disabled = true;
+        errEl.textContent = e.message;
+      }
+    };
+
+    // Copy totals
+    $('#copyBtn').onclick = () => {
+      const rows = [...tbodyEl.querySelectorAll('tr')].map(tr => {
+        const tds = tr.querySelectorAll('td');
+        return `${tds[0].textContent}: ${tds[1].textContent}`;
+      }).join('\n');
+      navigator.clipboard.writeText(rows).then(()=>{
+        $('#copyBtn').textContent = 'Copied ✓';
+        setTimeout(()=> $('#copyBtn').textContent = 'Copy totals', 900);
+      });
+    };
+
+    // Flat (one-level) quick calculator
+    $('#calcFlat').onclick = () => {
+      errEl.textContent = '';
+      try {
+        const item = (targetEl.value || '').trim() || 'Target';
+        const qty = Math.max(1, Number(qtyEl.value || 512));
+        const raw = $('#flatInputs').value.trim();
+        if (!raw) throw new Error('Enter flat inputs like "2 Chain, 3 Bar".');
+        const parts = raw.split(',').map(s=>s.trim()).filter(Boolean);
+        const totals = {};
+        for (const p of parts) {
+          const m = p.match(/^(\d+(?:\.\d+)?)\s+(.+)$/);
+          if (!m) throw new Error(`Cannot parse "${p}". Use "QTY Name".`);
+          const q = Number(m[1]); const name = m[2];
+          totals[name] = (totals[name] || 0) + q * qty;
+        }
+        renderResults(totals, [{ line: `Flat calc for ${qty} × ${item}` }]);
+      } catch (e) {
+        resultsEl.style.display = 'none';
+        copyBtn.disabled = true;
+        errEl.textContent = e.message;
+      }
+    };
+
+    // Init
+    loadFromLS();
+  </script>
+</body>
+</html>
